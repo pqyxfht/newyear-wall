@@ -1,0 +1,259 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>元旦祝福墙</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(ellipse at top, #1b2a4a 0%, #0b1220 60%, #060a12 100%);
+    color: #eef2ff;
+    min-height: 100vh;
+    padding: 24px 16px 60px;
+    overflow-x: hidden;
+  }
+  .snow { position: fixed; top: -10px; color: #fff; opacity: .7; pointer-events: none;
+          animation: fall linear infinite; z-index: 0; }
+  @keyframes fall { to { transform: translateY(105vh) rotate(360deg); } }
+  .wrap { max-width: 640px; margin: 0 auto; position: relative; z-index: 1; }
+  h1 {
+    text-align: center; font-size: 30px; letter-spacing: 2px;
+    background: linear-gradient(90deg, #ffd57e, #ff9a8b, #ffd57e);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin-bottom: 6px;
+  }
+  .sub { text-align: center; font-size: 13px; color: #93a3c4; margin-bottom: 22px; }
+  .card {
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 16px; padding: 18px;
+    backdrop-filter: blur(8px); margin-bottom: 22px;
+  }
+  label { display: block; font-size: 13px; color: #a8b8d8; margin-bottom: 6px; }
+  input, textarea {
+    width: 100%; padding: 11px 12px; font-size: 15px; font-family: inherit;
+    border-radius: 10px; border: 1px solid rgba(255,255,255,.16);
+    background: rgba(0,0,0,.25); color: #eef2ff; outline: none;
+    margin-bottom: 14px;
+  }
+  input:focus, textarea:focus { border-color: #ffd57e; }
+  textarea { resize: vertical; min-height: 88px; }
+  .counter { text-align: right; font-size: 12px; color: #7d8cab; margin: -10px 0 12px; }
+  button {
+    width: 100%; padding: 13px; font-size: 16px; font-weight: 600;
+    border: none; border-radius: 10px; cursor: pointer; color: #2a1a00;
+    background: linear-gradient(135deg, #ffd57e, #ffb347);
+  }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .tip { font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; }
+  .tip.ok { color: #7ee2a8; }
+  .tip.err { color: #ff8f8f; }
+  .hp { position: absolute; left: -9999px; opacity: 0; height: 0; }
+  h2 { font-size: 15px; color: #a8b8d8; margin-bottom: 12px; font-weight: 500; }
+  .msg {
+    background: rgba(255,255,255,.05);
+    border-left: 3px solid #ffd57e;
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;
+  }
+  .msg .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .msg .who { font-size: 14px; font-weight: 600; color: #ffd57e; word-break: break-all; }
+  .msg .when { font-size: 11px; color: #7d8cab; white-space: nowrap; }
+  .msg .body { font-size: 15px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  .empty { text-align: center; color: #6b7b9c; font-size: 14px; padding: 24px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>元旦祝福墙</h1>
+  <p class="sub">写下你的新年祝福，让它留在这面墙上 ✨</p>
+
+  <div class="card">
+    <label for="name">你的昵称</label>
+    <input id="name" maxlength="20" placeholder="比如：小明（最多 20 字）">
+
+    <label for="content">祝福内容</label>
+    <textarea id="content" maxlength="200" placeholder="新的一年，愿……（最多 200 字）"></textarea>
+    <div class="counter"><span id="len">0</span>/200</div>
+
+    <div class="hp">
+      <label for="website">网址</label>
+      <input id="website" tabindex="-1" autocomplete="off">
+    </div>
+
+    <button id="send">送出祝福</button>
+    <div class="tip" id="tip"></div>
+  </div>
+
+  <h2>大家的祝福</h2>
+  <div id="list"><div class="empty">正在加载…</div></div>
+</div>
+
+<script>
+/* ========= 只改这里 ========= */
+const CONFIG = {
+  url:      'https://wywcsfdcvfwdxvkuwugm.supabase.co',
+  anonKey:  'sb_publishable_Q0ehuNPX9D82oERC3SK5vA_0d7O5iGg',
+  needReview: true
+};
+/* =========================== */
+
+let lastSubmit = 0;
+
+function timeAgo(iso) {
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+  if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+  if (diff < 86400 * 7) return Math.floor(diff / 86400) + ' 天前';
+  const d = new Date(iso);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+
+function showTip(text, ok) {
+  const t = document.getElementById('tip');
+  t.textContent = text;
+  t.className = 'tip ' + (ok ? 'ok' : 'err');
+}
+
+async function api(path, options) {
+  options = options || {};
+  const res = await fetch(CONFIG.url + '/rest/v1/' + path, {
+    method: options.method || 'GET',
+    headers: {
+      'apikey': CONFIG.anonKey,
+      'Authorization': 'Bearer ' + CONFIG.anonKey,
+      'Content-Type': 'application/json'
+    },
+    body: options.body
+  });
+  const txt = await res.text();
+  if (!res.ok) {
+    throw new Error('请求失败（' + res.status + '）：' + txt.slice(0, 120));
+  }
+  return txt ? JSON.parse(txt) : null;
+}
+
+function renderMessage(m) {
+  const box = document.createElement('div');
+  box.className = 'msg';
+
+  const head = document.createElement('div');
+  head.className = 'head';
+
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.textContent = m.name;
+
+  const when = document.createElement('span');
+  when.className = 'when';
+  when.textContent = timeAgo(m.created_at);
+
+  const body = document.createElement('div');
+  body.className = 'body';
+  body.textContent = m.content;
+
+  head.appendChild(who);
+  head.appendChild(when);
+  box.appendChild(head);
+  box.appendChild(body);
+  return box;
+}
+
+async function loadMessages() {
+  const list = document.getElementById('list');
+  try {
+    const filter = CONFIG.needReview ? '&status=eq.approved' : '';
+    const rows = await api('messages?select=id,name,content,created_at' +
+      filter + '&order=created_at.desc&limit=50');
+
+    list.innerHTML = '';
+    if (rows.length === 0) {
+      list.innerHTML = '<div class="empty">还没有祝福，来做第一个吧 🎊</div>';
+      return;
+    }
+    rows.forEach(function (m) { list.appendChild(renderMessage(m)); });
+  } catch (e) {
+    list.innerHTML = '<div class="empty">加载失败：' + e.message + '</div>';
+  }
+}
+
+async function submit() {
+  const nameEl = document.getElementById('name');
+  const contentEl = document.getElementById('content');
+  const honey = document.getElementById('website');
+  const btn = document.getElementById('send');
+
+  const name = nameEl.value.trim();
+  const content = contentEl.value.trim();
+
+  if (honey.value) return;
+  if (Date.now() - lastSubmit < 30000) {
+    return showTip('慢一点，30 秒后才能再发一条哦', false);
+  }
+  if (!name) return showTip('请填个昵称吧', false);
+  if (!content) return showTip('祝福内容还没写呢', false);
+
+  btn.disabled = true;
+  btn.textContent = '送出中…';
+
+  try {
+    await api('messages', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: name.slice(0, 20),
+        content: content.slice(0, 200),
+        status: 'pending'
+      })
+    });
+
+    lastSubmit = Date.now();
+    nameEl.value = '';
+    contentEl.value = '';
+    document.getElementById('len').textContent = '0';
+    showTip(CONFIG.needReview ? '祝福已送达，审核后就会出现在墙上 🎉' : '祝福已上墙 🎉', true);
+
+    if (!CONFIG.needReview) loadMessages();
+  } catch (e) {
+    showTip(e.message, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '送出祝福';
+  }
+}
+
+document.getElementById('send').addEventListener('click', submit);
+document.getElementById('content').addEventListener('input', function () {
+  document.getElementById('len').textContent = this.value.length;
+});
+
+(function snow() {
+  const chars = ['❄', '❅', '❆', '·'];
+  for (let i = 0; i < 26; i++) {
+    const s = document.createElement('div');
+    s.className = 'snow';
+    s.textContent = chars[Math.floor(Math.random() * chars.length)];
+    s.style.left = Math.random() * 100 + 'vw';
+    s.style.fontSize = (8 + Math.random() * 12) + 'px';
+    s.style.animationDuration = (8 + Math.random() * 10) + 's';
+    s.style.animationDelay = (-Math.random() * 15) + 's';
+    document.body.appendChild(s);
+  }
+})();
+
+loadMessages();
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
