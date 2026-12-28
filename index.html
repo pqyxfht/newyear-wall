@@ -107,7 +107,7 @@
     <div id="listWrap"><div id="list"><div class="empty">正在加载…</div></div></div>
   </section>
 </div>
-<button id="modeToggle">📖 切到列表</button>
+<button id="modeToggle">🔕 关闭弹幕</button>
 <div id="danmakuLayer"></div>
 
 <script>
@@ -210,6 +210,11 @@ async function loadMessages() {
       }
     });
     firstLoad = false;
+    /* 无缝循环：把列表内容复制一份接在末尾，滚过一半即回到开头 */
+    if (rows.length > 0) {
+      const copy = list.cloneNode(true);
+      while (copy.firstChild) list.appendChild(copy.firstChild);
+    }
   } catch (e) {
     list.innerHTML = '<div class="empty">加载失败：' + e.message + '</div>';
   }
@@ -284,8 +289,8 @@ const listWrap = document.getElementById('listWrap');
 const danColors = ['#ffd57e', '#ff9a8b', '#7ee2a8', '#9ec5ff', '#f0a6ff', '#ffffff'];
 let knownIds = new Set();
 let firstLoad = true;
-let viewMode = 'danmaku';
-try { viewMode = localStorage.getItem('ny_view') || 'danmaku'; } catch (e) {}
+let danmakuOn = true;
+try { danmakuOn = localStorage.getItem('ny_dan') !== '0'; } catch (e) {}
 
 function spawnDanmaku(m, delay) {
   if (danLayer.childElementCount > 40) return;
@@ -297,43 +302,46 @@ function spawnDanmaku(m, delay) {
     el.style.fontSize = (14 + Math.random() * 10) + 'px';
     el.style.color = danColors[Math.floor(Math.random() * danColors.length)];
     el.style.animationDuration = (9 + Math.random() * 8) + 's';
-    el.addEventListener('animationend', function () { el.remove(); });
+    /* 飘完一圈后换个高度循环再飘（弹幕关闭时才移除） */
+    el.addEventListener('animationend', function () {
+      if (!danmakuOn) { el.remove(); return; }
+      el.style.top = (4 + Math.random() * 56) + 'vh';
+      el.style.animation = 'none';
+      void el.offsetWidth; /* 强制重排，让动画能重新开始 */
+      el.style.animationDuration = (9 + Math.random() * 8) + 's';
+      el.style.animation = '';
+    });
     danLayer.appendChild(el);
   }, delay);
 }
 
-function applyViewMode() {
-  const dan = viewMode === 'danmaku';
-  danLayer.style.display = dan ? '' : 'none';
-  document.getElementById('wallSection').style.display = dan ? 'none' : '';
-  document.getElementById('modeToggle').textContent = dan ? '📖 切到列表' : '🎆 切到弹幕';
-  try { localStorage.setItem('ny_view', viewMode); } catch (e) {}
-  lastTs = 0;
+function applyDanmaku() {
+  danLayer.style.display = danmakuOn ? '' : 'none';
+  document.getElementById('modeToggle').textContent = danmakuOn ? '🔕 关闭弹幕' : '🎆 开启弹幕';
+  try { localStorage.setItem('ny_dan', danmakuOn ? '1' : '0'); } catch (e) {}
 }
 
 document.getElementById('modeToggle').addEventListener('click', function () {
-  viewMode = viewMode === 'danmaku' ? 'scroll' : 'danmaku';
-  applyViewMode();
+  danmakuOn = !danmakuOn;
+  applyDanmaku();
 });
 
-/* 列表模式：缓慢自动上滚，鼠标/手指悬停暂停，到底停 1.5 秒回顶部 */
-let scrollPos = 0, scrollPaused = false, lastTs = 0, bottomWait = 0;
+/* 列表无缝循环滚动：与弹幕共存，鼠标/手指悬停暂停 */
+let scrollPos = 0, scrollPaused = false, lastTs = 0;
 function autoScrollLoop(ts) {
-  if (viewMode !== 'scroll') { lastTs = 0; return; }
   if (!lastTs) lastTs = ts;
   const dt = Math.min(ts - lastTs, 100);
   lastTs = ts;
   if (!scrollPaused) {
-    const max = listWrap.scrollHeight - listWrap.clientHeight;
-    if (max > 4) {
-      if (bottomWait > 0) {
-        bottomWait -= dt;
-        if (bottomWait <= 0) scrollPos = 0;
-      } else {
-        scrollPos += dt * 0.028;
-        if (scrollPos >= max) { scrollPos = max; bottomWait = 1500; }
-      }
+    const total = listWrap.scrollHeight;
+    const max = total - listWrap.clientHeight;
+    const half = total / 2;
+    if (max > 4 && half >= listWrap.clientHeight - 4) {
+      scrollPos += dt * 0.028;
+      if (scrollPos >= half) scrollPos -= half;
       listWrap.scrollTop = scrollPos;
+    } else {
+      listWrap.scrollTop = 0;
     }
   }
   requestAnimationFrame(autoScrollLoop);
@@ -343,7 +351,7 @@ listWrap.addEventListener('mouseleave', function () { scrollPaused = false; });
 listWrap.addEventListener('touchstart', function () { scrollPaused = true; }, { passive: true });
 listWrap.addEventListener('touchend', function () { scrollPaused = false; });
 
-applyViewMode();
+applyDanmaku();
 requestAnimationFrame(autoScrollLoop);
 
 loadMessages();
