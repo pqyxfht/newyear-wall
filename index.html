@@ -112,6 +112,15 @@ function timeAgo(iso) {
   return (d.getMonth() + 1) + '月' + d.getDate() + '日';
 }
 
+async function getMode() {
+  try {
+    const rows = await api('wall_config?select=mode&id=eq.1');
+    return (rows && rows[0] && rows[0].mode === 'auto') ? 'auto' : 'review';
+  } catch (e) {
+    return 'review';
+  }
+}
+
 function showTip(text, ok) {
   const t = document.getElementById('tip');
   t.textContent = text;
@@ -213,9 +222,9 @@ async function submit() {
     nameEl.value = '';
     contentEl.value = '';
     document.getElementById('len').textContent = '0';
-    showTip(CONFIG.needReview ? '祝福已送达，审核后就会出现在墙上 🎉' : '祝福已上墙 🎉', true);
-
-    if (!CONFIG.needReview) loadMessages();
+    const mode = await getMode();
+    showTip(mode === 'auto' ? '祝福已上墙 🎉' : '祝福已送达，审核后就会出现在墙上 🎉', true);
+    loadMessages();
   } catch (e) {
     showTip(e.message, false);
   } finally {
@@ -244,6 +253,13 @@ document.getElementById('content').addEventListener('input', function () {
 })();
 
 loadMessages();
+
+/* 自动更新：每 20 秒拉一次最新祝福；切回页面时立即刷新 */
+setInterval(loadMessages, 20000);
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) loadMessages();
+});
+window.addEventListener('focus', loadMessages);
 </script>
 </body>
 </html>
