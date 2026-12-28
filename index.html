@@ -63,6 +63,21 @@
   .msg .when { font-size: 11px; color: #7d8cab; white-space: nowrap; }
   .msg .body { font-size: 15px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
   .empty { text-align: center; color: #6b7b9c; font-size: 14px; padding: 24px 0; }
+  #modeToggle {
+    position: fixed; top: 14px; right: 14px; z-index: 60;
+    width: auto; padding: 8px 14px; font-size: 12px; font-weight: 600;
+    border-radius: 99px; color: #2a1a00;
+    background: linear-gradient(135deg, #ffd57e, #ffb347);
+    box-shadow: 0 2px 10px rgba(0,0,0,.4);
+  }
+  #danmakuLayer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+  .danmaku {
+    position: absolute; left: 100%; white-space: nowrap;
+    font-weight: 500; text-shadow: 0 2px 8px rgba(0,0,0,.65);
+    animation: drift linear forwards; will-change: transform;
+  }
+  @keyframes drift { to { transform: translateX(calc(-100vw - 100%)); } }
+  #listWrap { max-height: 62vh; overflow: hidden; }
 </style>
 </head>
 <body>
@@ -87,9 +102,13 @@
     <div class="tip" id="tip"></div>
   </div>
 
-  <h2>大家的祝福</h2>
-  <div id="list"><div class="empty">正在加载…</div></div>
+  <section id="wallSection">
+    <h2>大家的祝福</h2>
+    <div id="listWrap"><div id="list"><div class="empty">正在加载…</div></div></div>
+  </section>
 </div>
+<button id="modeToggle">📖 切到列表</button>
+<div id="danmakuLayer"></div>
 
 <script>
 /* ========= 只改这里 ========= */
@@ -183,7 +202,14 @@ async function loadMessages() {
       list.innerHTML = '<div class="empty">还没有祝福，来做第一个吧 🎊</div>';
       return;
     }
-    rows.forEach(function (m) { list.appendChild(renderMessage(m)); });
+    rows.forEach(function (m, i) {
+      list.appendChild(renderMessage(m));
+      if (!knownIds.has(m.id)) {
+        knownIds.add(m.id);
+        spawnDanmaku(m, firstLoad ? i * 1200 : 0);
+      }
+    });
+    firstLoad = false;
   } catch (e) {
     list.innerHTML = '<div class="empty">加载失败：' + e.message + '</div>';
   }
@@ -251,6 +277,74 @@ document.getElementById('content').addEventListener('input', function () {
     document.body.appendChild(s);
   }
 })();
+
+/* ============ 弹幕 + 双模式切换 + 列表自动上滚 ============ */
+const danLayer = document.getElementById('danmakuLayer');
+const listWrap = document.getElementById('listWrap');
+const danColors = ['#ffd57e', '#ff9a8b', '#7ee2a8', '#9ec5ff', '#f0a6ff', '#ffffff'];
+let knownIds = new Set();
+let firstLoad = true;
+let viewMode = 'danmaku';
+try { viewMode = localStorage.getItem('ny_view') || 'danmaku'; } catch (e) {}
+
+function spawnDanmaku(m, delay) {
+  if (danLayer.childElementCount > 40) return;
+  setTimeout(function () {
+    const el = document.createElement('div');
+    el.className = 'danmaku';
+    el.textContent = m.name + '：' + (m.content.length > 60 ? m.content.slice(0, 60) + '…' : m.content);
+    el.style.top = (4 + Math.random() * 56) + 'vh';
+    el.style.fontSize = (14 + Math.random() * 10) + 'px';
+    el.style.color = danColors[Math.floor(Math.random() * danColors.length)];
+    el.style.animationDuration = (9 + Math.random() * 8) + 's';
+    el.addEventListener('animationend', function () { el.remove(); });
+    danLayer.appendChild(el);
+  }, delay);
+}
+
+function applyViewMode() {
+  const dan = viewMode === 'danmaku';
+  danLayer.style.display = dan ? '' : 'none';
+  document.getElementById('wallSection').style.display = dan ? 'none' : '';
+  document.getElementById('modeToggle').textContent = dan ? '📖 切到列表' : '🎆 切到弹幕';
+  try { localStorage.setItem('ny_view', viewMode); } catch (e) {}
+  lastTs = 0;
+}
+
+document.getElementById('modeToggle').addEventListener('click', function () {
+  viewMode = viewMode === 'danmaku' ? 'scroll' : 'danmaku';
+  applyViewMode();
+});
+
+/* 列表模式：缓慢自动上滚，鼠标/手指悬停暂停，到底停 1.5 秒回顶部 */
+let scrollPos = 0, scrollPaused = false, lastTs = 0, bottomWait = 0;
+function autoScrollLoop(ts) {
+  if (viewMode !== 'scroll') { lastTs = 0; return; }
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(ts - lastTs, 100);
+  lastTs = ts;
+  if (!scrollPaused) {
+    const max = listWrap.scrollHeight - listWrap.clientHeight;
+    if (max > 4) {
+      if (bottomWait > 0) {
+        bottomWait -= dt;
+        if (bottomWait <= 0) scrollPos = 0;
+      } else {
+        scrollPos += dt * 0.028;
+        if (scrollPos >= max) { scrollPos = max; bottomWait = 1500; }
+      }
+      listWrap.scrollTop = scrollPos;
+    }
+  }
+  requestAnimationFrame(autoScrollLoop);
+}
+listWrap.addEventListener('mouseenter', function () { scrollPaused = true; });
+listWrap.addEventListener('mouseleave', function () { scrollPaused = false; });
+listWrap.addEventListener('touchstart', function () { scrollPaused = true; }, { passive: true });
+listWrap.addEventListener('touchend', function () { scrollPaused = false; });
+
+applyViewMode();
+requestAnimationFrame(autoScrollLoop);
 
 loadMessages();
 
